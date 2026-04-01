@@ -8,8 +8,11 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 
 
-CANONICAL_DATA_DIR = Path("data/raw/cell_images")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+RAW_DATA_DIR = DATA_DIR / "raw"
+PROCESSED_DATA_DIR = DATA_DIR / "processed"
+CANONICAL_DATA_DIR = RAW_DATA_DIR / "cell_images"
 CLASS_TO_LABEL = {"Parasitized": 1, "Uninfected": 0}
 
 
@@ -42,7 +45,7 @@ def collect_image_records(data_dir: Path | str = CANONICAL_DATA_DIR) -> pd.DataF
 
 def build_split_manifest(
     data_dir: Path | str = CANONICAL_DATA_DIR,
-    output_csv: Path | str = "data/processed/splits.csv",
+    output_csv: Path | str = PROCESSED_DATA_DIR / "splits.csv",
     random_state: int = 42,
     train_size: float = 0.7,
     val_size: float = 0.15,
@@ -94,7 +97,7 @@ def build_split_manifest(
     return manifest, summary
 
 
-def summarize_manifest(manifest_csv: Path | str = "data/processed/splits.csv") -> DatasetSummary:
+def summarize_manifest(manifest_csv: Path | str = PROCESSED_DATA_DIR / "splits.csv") -> DatasetSummary:
     manifest = pd.read_csv(manifest_csv)
     return DatasetSummary(
         total_samples=len(manifest),

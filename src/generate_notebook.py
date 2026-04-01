@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import textwrap
 
 import nbformat as nbf
 
@@ -12,12 +13,23 @@ if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 
 
+def normalize_source(text: str) -> str:
+    text = textwrap.dedent(text).strip()
+    normalized_lines = []
+    for line in text.splitlines():
+        if line.startswith("            "):
+            normalized_lines.append(line[12:])
+        else:
+            normalized_lines.append(line)
+    return "\n".join(normalized_lines) + "\n"
+
+
 def md_cell(text: str):
-    return nbf.v4.new_markdown_cell(text.strip() + "\n")
+    return nbf.v4.new_markdown_cell(normalize_source(text))
 
 
 def code_cell(code: str):
-    return nbf.v4.new_code_cell(code.strip() + "\n")
+    return nbf.v4.new_code_cell(normalize_source(code))
 
 
 def build_notebook() -> nbf.NotebookNode:
@@ -102,6 +114,32 @@ def build_notebook() -> nbf.NotebookNode:
         ),
         code_cell(
             """
+            import importlib.util
+            import subprocess
+            import sys
+
+            required_packages = {
+                "numpy": "numpy",
+                "pandas": "pandas",
+                "matplotlib": "matplotlib",
+                "seaborn": "seaborn",
+                "PIL": "Pillow",
+                "sklearn": "scikit-learn",
+                "torch": "torch",
+                "torchvision": "torchvision",
+            }
+
+            missing = [pkg_name for module_name, pkg_name in required_packages.items() if importlib.util.find_spec(module_name) is None]
+
+            if missing:
+                print("Instalando dependencias faltantes en el kernel activo:", missing)
+                subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+            else:
+                print("Las dependencias principales ya están disponibles en este kernel.")
+            """
+        ),
+        code_cell(
+            """
             from pathlib import Path
             import sys
 
@@ -123,6 +161,14 @@ def build_notebook() -> nbf.NotebookNode:
 
             warnings.filterwarnings("ignore")
             sns.set_theme(style="whitegrid", palette="deep")
+
+            PROJECT_ROOT = ROOT
+
+            def resolve_project_path(path_like):
+                path = Path(path_like)
+                if path.is_absolute():
+                    return path
+                return PROJECT_ROOT / path
 
             manifest, summary = build_split_manifest()
             display(summary)
@@ -189,7 +235,7 @@ def build_notebook() -> nbf.NotebookNode:
             """
             image_size_sample = manifest.sample(600, random_state=42).copy()
             image_size_sample[["width", "height"]] = image_size_sample["filepath"].apply(
-                lambda path: pd.Series(Image.open(path).size)
+                lambda path: pd.Series(Image.open(resolve_project_path(path)).size)
             )
 
             fig, axes = plt.subplots(1, 3, figsize=(15, 4))
@@ -237,7 +283,7 @@ def build_notebook() -> nbf.NotebookNode:
 
             fig, axes = plt.subplots(2, 4, figsize=(12, 6))
             for ax, (_, row) in zip(axes.flatten(), sample_paths.iterrows()):
-                img = Image.open(row["filepath"]).convert("RGB")
+                img = Image.open(resolve_project_path(row["filepath"])).convert("RGB")
                 ax.imshow(img)
                 ax.set_title(row["class_name"], fontsize=11)
                 ax.axis("off")
@@ -327,7 +373,10 @@ def build_notebook() -> nbf.NotebookNode:
                 {
                     "experiment_name": "exp_03_transfer_resnet18",
                     "model_name": "transfer_resnet18",
-                    "epochs": 6,
+                    "backbone": "resnet18",
+                    "pretrained": True,
+                    "freeze_backbone": True,
+                    "epochs": 3,
                     "batch_size": 32,
                     "learning_rate": 1e-3,
                     "image_size": 128,

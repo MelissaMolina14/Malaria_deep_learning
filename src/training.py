@@ -18,6 +18,8 @@ nn = torch.nn
 DataLoader = torch.utils.data.DataLoader
 Dataset = torch.utils.data.Dataset
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_MANIFEST_CSV = PROJECT_ROOT / "data" / "processed" / "splits.csv"
+DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports" / "experiments"
 
 
 class MalariaDataset(Dataset):
@@ -44,6 +46,9 @@ class MalariaDataset(Dataset):
 class ExperimentConfig:
     experiment_name: str
     model_name: str
+    backbone: str = "resnet18"
+    pretrained: bool = True
+    freeze_backbone: bool = True
     batch_size: int = 64
     image_size: int = 128
     epochs: int = 8
@@ -88,15 +93,28 @@ def get_transforms(image_size: int, train: bool):
     )
 
 
-def build_model(model_name: str):
+def build_model(config: ExperimentConfig):
+    model_name = config.model_name
     if model_name == "baseline_cnn":
         return BaselineCNN()
     if model_name == "residual_cnn":
         return ResidualCNN()
     if model_name == "transfer_resnet18":
-        return build_transfer_model(TransferLearningConfig(backbone="resnet18"))
+        return build_transfer_model(
+            TransferLearningConfig(
+                backbone=config.backbone,
+                pretrained=config.pretrained,
+                freeze_backbone=config.freeze_backbone,
+            )
+        )
     if model_name == "transfer_mobilenet_v3":
-        return build_transfer_model(TransferLearningConfig(backbone="mobilenet_v3_small"))
+        return build_transfer_model(
+            TransferLearningConfig(
+                backbone="mobilenet_v3_small",
+                pretrained=config.pretrained,
+                freeze_backbone=config.freeze_backbone,
+            )
+        )
     raise ValueError(f"Unsupported model_name: {model_name}")
 
 
@@ -106,6 +124,9 @@ def create_dataloaders(
     image_size: int,
     num_workers: int = 0,
 ) -> dict[str, DataLoader]:
+    manifest_csv = Path(manifest_csv)
+    if not manifest_csv.is_absolute():
+        manifest_csv = PROJECT_ROOT / manifest_csv
     frame = pd.read_csv(manifest_csv)
     loaders = {}
     for split in ["train", "val", "test"]:
@@ -179,8 +200,8 @@ def evaluate_model(model, loader, device="cpu"):
 
 def train_experiment(
     config: ExperimentConfig,
-    manifest_csv: Path | str = "data/processed/splits.csv",
-    output_dir: Path | str = "reports/experiments",
+    manifest_csv: Path | str = DEFAULT_MANIFEST_CSV,
+    output_dir: Path | str = DEFAULT_REPORTS_DIR,
 ):
     set_seed(config.random_state)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -190,7 +211,7 @@ def train_experiment(
         image_size=config.image_size,
         num_workers=config.num_workers,
     )
-    model = build_model(config.model_name).to(device)
+    model = build_model(config).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(
         filter(lambda p: p.requires_grad, model.parameters()),
@@ -225,7 +246,10 @@ def train_experiment(
 
     test_metrics = evaluate_model(model, loaders["test"], device=device)
 
-    output_dir = Path(output_dir) / config.experiment_name
+    output_dir = Path(output_dir)
+    if not output_dir.is_absolute():
+        output_dir = PROJECT_ROOT / output_dir
+    output_dir = output_dir / config.experiment_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
     history_df = pd.DataFrame(history)
@@ -244,7 +268,7 @@ def train_experiment(
     return history_df, summary
 
 
-def run_benchmark(configs: Iterable[ExperimentConfig], manifest_csv: Path | str = "data/processed/splits.csv"):
+def run_benchmark(configs: Iterable[ExperimentConfig], manifest_csv: Path | str = DEFAULT_MANIFEST_CSV):
     results = []
     for config in configs:
         _, summary = train_experiment(config, manifest_csv=manifest_csv)
